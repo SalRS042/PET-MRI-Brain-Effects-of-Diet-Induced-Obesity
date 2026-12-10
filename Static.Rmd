@@ -1,3 +1,9 @@
+---
+title: "Static and dynamic"
+author: "Salvador A. Rivas Sastre"
+output: pdf_document
+---
+
 ```{r setup, include=FALSE}
 knitr::opts_chunk$set(echo = TRUE)
 
