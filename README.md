@@ -1,75 +1,49 @@
-# Characterization of the Brain Effects of Diet-Induced Obesity in Mice Using PET-MRI Imaging
+# PET-MRI Analysis of Diet-Induced Obesity in Mice
 
 ## Overview
 
-This repository contains the source code developed for the analysis of preclinical PET-MRI data in the study *Characterization of the Brain Effects of Diet-Induced Obesity in Mice Using PET-MRI Imaging*.
+This repository contains modified code for the analysis of preclinical PET-MRI data from a study investigating the effects of diet-induced obesity on brain glucose metabolism in mice.
 
-The project investigates the effects of diet-induced obesity on cerebral glucose metabolism in mice using **18F-FDG PET-MRI imaging**. The study compares two dietary conditions, High Fat – High Sugar (HFHS) and Low Fat – Low Sugar (LFLS), considering sex-dependent differences across three brain regions: the hippocampus, hypothalamus and thalamus.
+The scripts are associated with the Master's Thesis project *"Characterization of the Brain Effects of Diet-Induced Obesity in Mice Using PET-MRI Imaging."*
 
-The repository includes the research abstract and the code developed for image data processing, quantitative analysis, kinetic modelling and statistical evaluation.
+The repository focuses on three complementary approaches to the analysis of PET data:
+
+1. **SUV analysis:** processing and analysis of Standardized Uptake Values (SUV) to assess tracer uptake.
+2. **Dynamic Patlak analysis:** estimation of the Patlak kinetic parameters from dynamic PET data.
+3. **Dynamic compartmental analysis:** modelling of the dynamic PET data using a compartmental kinetic model.
 
 ## Repository Contents
 
-- **Abstract:** A summary of the research objectives, methodology and main findings.
-- **Source code:** Scripts developed for PET-MRI data processing, quantitative analysis, statistical modelling and visualization.
+The repository includes modified scripts for the following analyses:
 
-## Methodology
+- **SUV analysis:** analysis of static PET measurements using SUV.
+- **Patlak analysis:** graphical analysis of dynamic PET data using the Patlak method.
+- **Compartmental analysis:** kinetic modelling of dynamic PET data using a compartmental approach.
 
-The code implements two complementary approaches to PET data analysis:
-
-### Static PET analysis
-
-- Extraction of radiotracer activity from the selected regions of interest (ROIs).
-- Calculation of Standardized Uptake Values (SUV), particularly SUVmean.
-- Comparison between dietary groups, sexes and brain regions.
-- Linear modelling and statistical analysis.
-- Model selection using the Akaike Information Criterion (AIC).
-
-### Dynamic PET analysis
-
-- Extraction and processing of Plasma Time-Activity Curves (PTAC) and Tissue Time-Activity Curves (TTAC).
-- Application of the Patlak graphical method.
-- Estimation of the net FDG uptake rate (Ki).
-- Calculation of the cerebral metabolic rate of glucose (CMRGlc).
-- Statistical comparison of kinetic parameters.
-
-## Regions of Interest
-
-Four regions of interest were considered:
-
-| ROI | Description |
-|---|---|
-| Hpp | Hippocampus |
-| Hyp | Hypothalamus |
-| Thl | Thalamus |
-| Carotid | Carotid arteries (input function) |
-
-## Software and Tools
-
-The project uses the following software:
-
-- **R:** Data processing, statistical analysis, kinetic modelling and visualization.
-- **3D Slicer:** PET-MRI image processing, ROI segmentation and activity extraction.
-- **MR Solutions Preclinical Scan:** PET image reconstruction.
+The scripts have been modified for publication in this repository. Their contents may therefore differ from the versions used during the original research project.
 
 ## Data Availability
 
-The experimental data used in this research are not included in this repository due to confidentiality restrictions.
+No experimental data are included in this repository.
 
-Consequently, the source code is provided without the original experimental datasets. Running the complete analysis requires access to the corresponding PET-MRI data and associated experimental measurements.
+The PET-MRI images, subject-specific measurements, and other experimental datasets are not publicly distributed. Only the modified analysis code is provided.
+
+Consequently, the scripts are shared for methodological reference and code inspection; reproducing the original experimental results requires access to the corresponding data and any additional information needed to run the analyses.
+
+## Purpose of the Repository
+
+The purpose of this repository is to document and share the computational approaches used for PET data analysis in the context of the Master's Thesis project.
+
+It provides examples of three approaches to PET quantification and kinetic analysis: SUV analysis, Patlak graphical analysis, and dynamic compartmental modelling.
 
 ## Author
 
-**Salvador A. Rivas Sastre**
-
-Universidad Autónoma de Madrid (UAM)
-
-Instituto de Investigaciones Biomédicas Sols-Morreale (IIB)
+Salvador A. Rivas Sastre
 
 ## Acknowledgements
 
-This work was developed at the Instituto de Investigaciones Biomédicas Sols-Morreale, in collaboration with the Universidad Autónoma de Madrid.
+This work was carried out in the context of a Master's Thesis in Biophysics at the Universidad Autónoma de Madrid (UAM).
 
-## License
+Papà i mamà.
 
-See the [LICENSE](LICENSE) file for information regarding the use, distribution and modification of this repository.
+Nostre Senyor ens ampare.
