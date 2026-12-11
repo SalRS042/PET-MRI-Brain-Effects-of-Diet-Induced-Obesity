@@ -1,0 +1,2183 @@
+---
+title: "Static and dynamic"
+author: "Salvador A. Rivas Sastre"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+rm(list= ls())
+
+setwd('/Users/salva/Documents/Biofísica - UAM/TFM/Cálculos/Codi net complet')
+
+library(ggplot2)
+library(gridExtra)
+library(dplyr)
+library(car)
+library(lme4)
+library(emmeans)
+library(Durga)
+library(patchwork)
+library(grid)
+library(pracma)
+library(knitr)
+library(minpack.lm)
+library(deSolve)
+```
+
+# Estàtic
+
+## ROI's
+
+Para hacer este un análisis cuantitativo de la captación de glucosa debemos selecionar regiones de interés dentro del cerebro del roedor.
+
+Para ello debemos seleccionar un atlas. EL que usaremos es el atlas de Allen para roedor adulto.
+
+Las regiones de interés son: 
+
+- Hipocampo
+- Tálamo
+- Hipotálamo
+  - Arcuado
+  - Ventromedial
+  - Dorsomedial
+  - Paraventromedial
+
+Que son las regiones más relacionadas con la inflamación neuronal por fenotipo obeso.
+
+Para seleccionar correctamente las ROI's, lo primero que debemos hacer es seleccionar cuál es la slice correcta en el atlas guiándonos por la anatomía que podemos observar (podemos comparar cuál es la anatomía del hipocampo y los ventrículos). Una vez tenemos esto, lo que tenemos que hacer es escoger la ROI's en el cerebro. Para cogerlas bien, debemos guiarnos de la siguiente forma:
+
+- Hipocampo: Debemos identificar los ventrículos superiores, los cuales están resaltados por ser píxeles blancos intensos. Lo que se encuentre en la parte superior de un tono grisaceo suave, es el hipocampo.
+- Tálamo: Se encuentra justo debajo del tercer ventrículo superior y el plexo coroideo, en su parte superior, hasta un poco más arriba del tercer ventrículo inferior, en su parte inferior. En los laterales, se extiende hasta abarcar los ventrículos laterales.
+- Hipotálamo: Las tres ROI's se engloban en una sola ROI. Esta se dibuja al rededor del tercer ventrículo inferior, hasta 100% de su longitud y aproximadamente 1/2 de la base con centro en el ventrículo.
+
+## SUV
+
+Tenim unes imatges d'un studi PET/MRI de les quals volem obtenir el SUV (Standardized Uptake Value). Per a això, tenim un fitxer DICOM amb la imatge PET i un altre amb la imatge MRI. El fitxer DICOM de la imatge PET conté la informació necessària per calcular el SUV, com el temps d'adquisició, la dosi administrada i el pes del pacient. El fitxer DICOM de la imatge MRI conté la informació de l'anatomia del pacient. 
+
+Per a calcular el SUV, seguirem el protocol estàndard, que implica els següents passos:
+
+1. Definir ROI's (Regions of Interest) a la imatge PET, que poden ser àrees específiques del cos on es vol mesurar l'activitat metabòlica.
+2. Calcular l'activitat en la ROI, que es pot fer sumant els valors dels píxels dins de la ROI.
+3. Utilitzar la informació del fitxer DICOM de la imatge PET per obtenir la dosi administrada i el pes del pacient.
+4. Calcular el SUV utilitzant la fórmula: SUV = (activitat en la ROI) / (dosi administrada / pes del pacient).
+5. Visualitzar la imatge PET amb la ROI ressaltada i el valor del SUV calculat.
+
+A l'aplicació 3D Slicer, hem definit 3 ROI's: Hipocamp esquerre i dret, Talam i Hipotalàm. Hem utilitzat la ferrament d'estadistica del 3D Slicer per obtenir els valors de l'activitat en cada ROI.
+
+Semiquantitative approaches have been used as standard procedure. The simplest quantification is the lesion-to-normal (L/N) ratio, defined as the radioactivity con, the downgrade of this method is that requires an interpreter to define a region of interest (ROI) in the lesion and reference tissue, which is performed manually.
+
+There exists a more objective measurement: SUV. It represents the radioactivity concentration in the ROI at a single time point, and can be calculated as:
+
+$$
+SUV = \frac{\left[\frac{Dose_{ROI}}{V_{ROI}}\right]}{\left[\frac{Dose_{injected}}{BW}\right]}
+$$
+
+```{r}
+rm(list = ls())
+
+Datos_Suj <- read.csv(
+  "/Users/Salva/Documents/Biofísica - UAM/TFM/Código Datos Sujetos/Datos Sujetos.csv"
+)
+
+sujetos <- c(
+  1798,1799,1800,1801,
+  1804,1805,1806,1807,
+  1808,1810,1811,1812,
+  1813,1814,1830,1831,
+  1833,1834
+)
+
+ruta_base <- "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Cálculos en bruto/Datos Sujetos"
+
+Datos_ROI <- list()
+
+for(suj in sujetos){
+
+  if(suj %in% c(1800)){
+
+    archivo_1 <- file.path(
+      ruta_base,
+      paste0("Tabla - ", suj, " - 1.csv")
+    )
+
+    archivo_2 <- file.path(
+      ruta_base,
+      paste0("Tabla - ", suj, " - 2.csv")
+    )
+
+    datos_1 <- read.csv(archivo_1)
+    datos_2 <- read.csv(archivo_2)
+
+    Datos_ROI[[as.character(suj)]] <- data.frame(
+      Mean..SV. = (
+        datos_1$Mean..SV. +
+        datos_2$Mean..SV.
+      ) / 2
+    )
+
+  } else if(suj %in% c(1798,1834)){
+
+    archivo <- file.path(
+      ruta_base,
+      paste0("Tabla - ", suj, ".csv")
+    )
+
+    archivo_hpp <- file.path(
+      ruta_base,
+      paste0("Tabla - ", suj, " - Hpp.csv")
+    )
+
+    datos <- read.csv(archivo)
+    datos_hpp <- read.csv(archivo_hpp)
+
+    Datos_ROI[[as.character(suj)]] <- list(
+      base = datos,
+      hpp  = datos_hpp
+    )
+
+  } else {
+
+    archivo <- file.path(
+      ruta_base,
+      paste0("Tabla - ", suj, ".csv")
+    )
+
+    Datos_ROI[[as.character(suj)]] <- read.csv(archivo)
+
+  }
+}
+
+SUV <- function(
+  Activitat_ROI,
+  Dosi_administrada,
+  Pes_pacient
+){
+
+  Activitat_ROI /
+    ((Dosi_administrada * 10^6) / Pes_pacient)
+
+}
+
+Datos_PET <- data.frame()
+
+for(i in seq_along(sujetos)){
+
+  suj <- sujetos[i]
+
+  fila_suj <- Datos_Suj[
+    Datos_Suj$Subject == suj,
+  ]
+
+  if(suj %in% c(1798,1834)){
+
+    datos_base <- Datos_ROI[[as.character(suj)]]$base
+    datos_hpp  <- Datos_ROI[[as.character(suj)]]$hpp
+
+    roi_values <- c(
+      datos_base[["Mean..SV."]][1],  # Hyp
+      datos_base[["Mean..SV."]][2],  # Thl
+      datos_hpp$Mean..SV.            # Hpp
+    )
+
+  } else {
+
+    datos <- Datos_ROI[[as.character(suj)]]
+
+    roi_values <- datos$Mean..SV.
+
+  }
+
+  df <- data.frame(
+    Subject = rep(suj, 3),
+    Group = rep(fila_suj$Group, 3),
+    Gender = rep(fila_suj$Gender, 3),
+    Glc = rep(fila_suj$Glc, 3),
+    BW = rep(fila_suj$Peso, 3),
+    Injection = rep(fila_suj$Dosis.Inyección, 3),
+    Region = c("Hyp", "Thl", "Hpp"),
+    ROIs_values = roi_values
+  )
+
+  Datos_PET <- rbind(
+    Datos_PET,
+    df
+  )
+}
+
+Datos_PET$SUV <- SUV(
+  Datos_PET$ROIs_values,
+  Datos_PET$Injection,
+  Datos_PET$BW
+)
+
+head(Datos_PET)
+```
+
+
+```{r}
+Grafico_1 <- ggplot(Datos_PET, aes(x = Region, y = SUV, fill = Group)) + 
+  geom_col(width = 0.7, position = position_dodge(width = 0.7)) +
+  facet_wrap(~ Subject, scales = "free_y") +
+  labs(
+    #title = "SUV by region, subject and group",
+    x = "Region",
+    y = expression(SUV[mean]),
+    fill = "Group"
+  ) +
+  scale_fill_grey(start = 0.3, end = 0.7) +
+  theme_bw(base_size = 10) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text.x = element_text(angle = 0, hjust = 1, vjust = 0.5, color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.title = element_text(face = "bold"),
+    panel.border = element_rect(color = "black"),
+    legend.position = "right"
+  )
+
+Grafico_1
+```
+
+```{r}
+resumen <- Datos_PET %>%
+  group_by(Region, Gender, Group) %>%
+  summarise(
+    Media = mean(SUV, na.rm = TRUE),
+    SD = sd(SUV, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  mutate(`Media ± SD` = sprintf("%.2f ± %.2f", Media, SD))
+
+resumen
+```
+
+# Estadística [Teoria de R: Blanca]
+
+Es defineix un model estadístic com un model que intenta ajustar i reflexar les dades experimentals i, donat un model, per saber a seua bondat, hem de calcular el seu error. Per dimensionalitat, acabem defininr la desviació estandard.
+
+Podem definir una hipòtesi com el fet d'ajusar el model a les dades i prové de la teoria prèvia que sabem. Podemo definir dos hipòtesis importants:
+
+- $H_1$: Hipòtesi experimental o hipòtesi alternativa.
+- $H_0$: Hipòtesi nul·la
+
+Amb açò, s'utilitza la probabilitat per a determinar si els scores són aleatoris, comparant la significança.
+
+Definim dos tipos de variança:
+
+- Variança sistemàtica: L'expica el model
+- Variança asistemàtica: No l'explica el model.
+
+La millor forma, doncs, de compovar la significancia és comparar la variació sistemàtica davant la asistemàtica, llavors, definim els tests tal que: $\text{test} = \frac{\text{efecte}}{\text{error}}$.
+
+Definim la distribució de probabilitat com la probabilitat d'una variable aleatòria per a agafer un valor determinat. En el cas d'una variable continua, la probabiloitat és amb intervals. Tenim la PDF: $P\left(a<x<b\right) = f_x\left(x\right)$. És molt important el teorema del limit central
+
+Les distribucions de frequüència ens ajuden a trobar la probabilitat d'ocorred i, per tant, tindre les distribucions de probabilitat.
+
+Podemo definir el z-score com una mesura estandarditzada de la distància que separa un valor particular de dades de la mitjana d’un conjunt de dades normalment distribuïdes [\url{https://www.jmp.com/es/statistics-knowledge-portal/measures-of-central-tendency-and-variability/z-score}]. Són importants perquè existeixen certs valors que tallen percentatges importants.
+
+Podem definir l'error estandard de la mitjana (SE) com la desviació estàndard del conjunt de les mitjes
+
+Per al cas de mostres xicotetes, s'utilitza la distribució t, la qual és una familia de probabilitats que canvia la seua forma conforme la mostra creix. També es definims els df com el nombre de valors independents que s'assignen a la distribucio estadística.
+
+Si asumimos una muestra, una mediay una desviación estándar, es importante saber si alguna desviación de la media es debido a la desviación estándar o a los propios valores del sistema. Para esto es importante el concepto de la distribución de muestreo de la media de la población.
+
+La distribución t implica que es idéntica para grandes muestras, pero para muestras pequeñas la forma es más achatada que una distribución normal y con una mayo área debajo de las colas. La razón por la que la distribución no es normal es porque el error estándar se estima usando la desbiación de la muestra en lugar de la desviación estándar de la población.
+
+Es considera que un resultat és estadísticament significant sols si la probabilitat d'ocorres al atzar és menor del 5$\%$. A partir de la distribució-t podemo definir un test, test-t, per a comprovar la significancia i comprovar si la diferència entre la mitjana de dos grups és diferent.
+
+Per a determinar la significancia dels resultats, podem usar valors P o els intervals de confiança, que es defineixen com $CI = 1 - \alpha$, sent $\alpha$ la significancia. Tenim:
+
+- Si $p < \alpha$ existeix significancia per l'hipotesis.
+- Si CI no conté el valor de l'hipòtesi nul·la, llavors els resultats són significants.
+- Si $p < \alpha$ CI no contindrà l'hipòtesi nul·la.
+
+Existèixen dos tipos de tests-t:
+
+- Independets: Quant dos condicions experimentals i diferents participants són assignats a diferenst condicions.
+- Dependets: Quan dos condicions experimentals i els matèixos participants són assignats a les dos condicions.
+
+Si les mostres venen de la matexa població es pot suposar que la mitjana serà prácticament igual, encara que pot existir una diferencia entre les mitjanes sols per atzar. Baix l'hipòtesi nul·la assumim que la manipulació experimental no té efecte, i, per tant, podem esperar que la mitjana de les mostres serà similar. Usarem l'error estàndar com una mesura de la variabilitat de les mitjanes de les mostres. Si l'error estàndard es xicotet, podem esperar que les mostres tinguen mitjanes similars. Quant l'error estàndar és gran es poden esperar majors diferències entre les mitjanes. Si la direfencia entre les mitjanes és major del que podriem esperar basant-nos en l'error estàndard podem assumir una de les dues:
+
+1. No hi ha efecte i la diferencia és producte del atzar.
+2. Les dos mostres venen de diferents poblacions però son típiques de la seua població parental. Llavors, mostrs diferenst representesn una diferència genuina entre les mostres.
+
+Per al nostre cas, al estudiar la diferència del grup, hem de fer un test-t independent.
+
+Ara bé, de moment hem fet un anàlisis sols comparant el grup, però tenim més variables importants. De fet, les variables significatives són:
+
+- Group
+- Gender
+- Glc
+- Bw
+
+No sé què és més convenient, si fer un t-test per a cada regió o fer un ANOVA. Pot ser, el millos siga fer t-tests per separat, pero veure la significancia de cada variable i després fer una ANOVA per a estudiar el conjunt de tots els grups.
+
+No me disa fer t-test perque em diu que els grups han der ser exactament dos, cosa que no entenc. Fem, doncs, el ANOVA.
+
+Sí em deixa fer test-t per a genere
+
+Per al cas del gènere, farem un test-t igual que avanç, ja que tenim les mateixes condicions.
+
+Pot existir el cas en que tenim més de dos grups que volem testear. Si estem baix el cas de un grup amb més de dos paràmetres, tenim una hipòtesis nul·la golbal de la forma $\mu_1 = \mu_2 = \mu_3$. ANOVA ens permet testear açò.
+
+Al model tenim "sum of Squares", relacionat amb la variança, y "Mean Squares", obtinguda dom el ratio Sum Sq sobre Df. Podem usar Mean Sq per a comparar quanta variança hi ha entre els grups en relació amb la variança dins dels grups. Per a açò usarem el valor F, definit com el ratio entre Mean Sq sobre el Mean Sq dels residuals, de forma que un major valor F implica una major evidència. De fet, ANOVA, vompara la quantitat de variació sistemàtica a les dades així com la quantitat de variació asistemàtica. El valor F es pot entendre com el ratio del model al error, de forma que testea un efecte global.
+
+L'observació nº i al grup j, $x_{ij}$, té una mitjana $\bar{x}_{i}$ per al grup i, i $\bar{x}$ és la gran mitjana (mitjana de totes les observacions). Podem descomposar l'observació com $x_{ij} = \bar{x} + \left(\bar{x}_i - \bar{x}\right) + \left( x_{ij} - \bar{x}_i\right)$, on $\left(\bar{x}_i - \bar{x}\right)$ representa la desviació d'un grup en relacio a la gran mitjana i $\left( x_{ij} - \bar{x}_i\right)$ és la diferència entre una mesura i la gran mitjana del grup. Amb açò podem definir $SSD_W$ i $SSD_B$, açò ens permet definir les quadrats mitjans $MS_W$ i $MS_B$.
+
+Un test per a les diferencies significants del les mitjanes de grup es pot realitzar comparant els estimats de les dos variançes. Per a tindre en compte el fet que una variació aleatòria provocarà una diferència en la mitjana dels quadrats usarem $F = \frac{MS_B}{MS_W}$. Per a rebutjar l'hipòtesis nul·la de idèntiques mitjanes si F es major que el quantil $95\%$ de eixa distribuciò.
+
+Realitzem un ajust lineal / reguressió lineal usant la funció "lm", el que ens serveix per a trobar la millor linea d'ajust que descriu els punts experimentals. La direfència entre els punts experimentals "y" i els punts ajustats són els residuals. La suma de tots els residuals és la suma de quadrats dels residuals, $SSD_R$. Per a passar de Sum Sq a Mean Sq hem de dividir la Sum Sq per df. També podem definir la suma dels quadrats del model com $SSD_M$, açò ens permet definir la suma total de quadrats com $SSD_T = SSD_R + SSD_M$.
+
+Per a saber i comparar la diferencia de les mitjanes podem mirar l'informació. The interpretation of the estimates is that the intercept is the mean in the first group, whereas the two others describe the difference between the corresponding group and the first one.
+
+Two-way ANOVA is conceptually very similar to one-way ANOVA. We need to find the total sum of squared errors, $SS_T$ and decompose this variance into variance that can be explained by the experiment, $SS_M$, and variance that cannot be explained $SS_R$. Però in two-way ANOVA, the variance explained by the
+experiment is the result of two experimental manipulations. We can decompose the model sum of squares into variance explained by the first independent variable, $SS_{Ind_1}$, variance explained by the second independent variable $SS_{Ind_2}$ and variance explained by the interaction of these two variables, $SS_{int}$.
+
+Each effect in a two-way ANOVA (the two main effects and the interaction) has its own F-ratio. To calculate these we have to first calculate the mean squares for each effect by taking the sum of squares and dividing by the respective degrees of freedom. Now, each of these F-ratios can be compared against critical values to evaluate whether these effects are likely to reflect data that have arisen by chance, or reflect an effect of our experimental manipulations. If an observed F exceeds the corresponding critical values then it is significant.
+
+There are different ways to calculate the sums of squares for ANOVA. There are at least 3 approaches, commonly called Type I, II and III sums of squares. It essentially comes down to testing different hypotheses about the data. Type I, II and III Sums of Squares. Consider a model that includes two factors A and B; there are therefore two main effects, and an interaction, AB. The full model is represented by SS(A, B, AB). It is convenient to define incremental sums of squares to represent these differences.
+
+Different types of sums of squares then arise depending on the stage of model reduction at which they are carried out.
+
+Type I, also called “sequential” sum of squares, proceeds as follows:
+- SS(A) for factor A.
+- SS(B | A) for factor B.
+- SS(AB | B, A) for interaction AB.
+This tests the main effect of factor A, followed by the main effect of factor B, followed by the interaction effect AB after the main effects.
+
+Type II:
+- SS(A | B) for factor A.
+- SS(B | A) for factor B.
+This type tests for each main effect after the other main effect.
+
+Type III
+- SS(A | B, AB) for factor A.
+- SS(B | A, AB) for factor B.
+This type tests for the presence of a main effect after the other main effect and interaction.
+
+En este estudi hem estudiat 3 regions del cervell, que són:
+
+- Hipotàlam
+- Talam
+- Hipocamp
+
+Cadascuna d'estes tenen una funció different, llavors, la seua captació de glucosa és diferent. Açò pot afectar a la captació del SUV, llavors per a fer el model hem de separar per regió.
+
+Llavors, el que hem de fet ara mateix és determinar, de tots el models que tenim, quin és el millor, per a això, anem a utilitzar el AIC (Akike Information Criterion), és un mètode matemàtic per a evaluar com de bé un model ajusta les seues dades a partir de les que s'ha generat, determina la informació relativa del valor del model usant estimacions de màxima semblança (maximum likehood) i el nombre de paràmetres al model: AIC = 2K -2log(L). En la nostra prioritat és minitmitzar el AIC.
+
+```{r}
+#Creem el subconjunt:
+Datos_Hipotalam <- subset(Datos_PET,Region == 'Hyp')
+Datos_Talam <- subset(Datos_PET,Region == 'Thl')
+Datos_Hipocamp <- subset(Datos_PET,Region == 'Hpp')
+
+Datos_Hipotalam_M <- subset(Datos_PET,Gender == 'Male')
+Datos_Talam_M <- subset(Datos_PET,Gender == 'Male')
+Datos_Hipocamp_M <- subset(Datos_PET,Gender == 'Male')
+
+Datos_Hipotalam_F <- subset(Datos_PET,Gender == 'Female')
+Datos_Talam_F <- subset(Datos_PET,Gender == 'Female')
+Datos_Hipocamp_F <- subset(Datos_PET,Gender == 'Female')
+
+Datos_Hipotalam_HFHS <- subset(Datos_PET,Group == 'HFHS')
+Datos_Talam_HFHS <- subset(Datos_PET,Group == 'HFHS')
+Datos_Hipocamp_HFHS <- subset(Datos_PET,Group == 'HFHS')
+
+Datos_Hipotalam_LFLS <- subset(Datos_PET,Group == 'LFLS')
+Datos_Talam_LFLS <- subset(Datos_PET,Group == 'LFLS')
+Datos_Hipocamp_LFLS <- subset(Datos_PET,Group == 'LFLS')
+```
+
+## Models lineals
+
+### Hipotalam
+
+```{r}
+lm_Hyp_Complexe <- lm(SUV ~ Group*Gender + Glc + BW, data = Datos_Hipotalam)
+Ajust_lm_Hyp <- step(lm_Hyp_Complexe)
+Anova(Ajust_lm_Hyp)
+summary(Ajust_lm_Hyp)
+```
+
+El millor model per a l'hipotalam és: SUV ~ Group
+
+### Talam
+
+```{r}
+lm_Thl_Complexe <- lm(SUV ~ Group*Gender + Glc + BW, data = Datos_Talam)
+Ajust_lm_Thl <- step(lm_Thl_Complexe)
+Anova(Ajust_lm_Thl, type = 2)
+summary(Ajust_lm_Thl)
+```
+
+El millor model per a l'hipotalam és: SUV ~ Group + Gender + Group:Gender
+
+### Hipocamp
+
+```{r}
+lm_Hpp_Complexe <- lm(SUV ~ Group*Gender + Glc + BW, data = Datos_Hipocamp)
+Ajust_lm_Hpp <- step(lm_Hpp_Complexe)
+Anova(Ajust_lm_Hpp)
+summary(Ajust_lm_Hpp)
+```
+
+El millor model per a l'hipotalam és: SUV ~ Group
+
+```{r}
+Datos_PET <- Datos_PET %>%
+  mutate(
+    SexGroup = interaction(Gender, Group, sep = "-")
+  )
+
+pvals_manual <- tibble(
+  Region = c(
+    "Hpp", "Hpp",
+    "Thl",  "Thl",
+    "Hyp",  "Hyp"
+  ),
+
+  Gender = c(
+    "Female", "Male",
+    "Female", "Male",
+    "Female", "Male"
+  ),
+
+  p.signif = c(
+    "***", "***",
+    "***", "***",
+    "***", "***"
+  )
+)
+
+max_region <- Datos_PET %>%
+  group_by(Region) %>%
+  summarise(
+    ymax = max(SUV, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+regiones <- levels(factor(Datos_PET$Region))
+
+pvals_manual <- pvals_manual %>%
+  left_join(max_region, by = "Region") %>%
+  group_by(Region) %>%
+  mutate(
+
+    region_num = match(Region, regiones),
+
+    # Female: comparación LFLS vs HFHS
+    xmin = case_when(
+  Gender == "Female" ~ region_num - 0.30,  # Female-HFHS
+  Gender == "Male"   ~ region_num - 0.10   # Male-HFHS
+  ),
+
+xmax = case_when(
+  Gender == "Female" ~ region_num + 0.10,  # Female-LFLS
+  Gender == "Male"   ~ region_num + 0.30   # Male-LFLS
+  ),
+
+    xmid = (xmin + xmax)/2,
+
+    y.position = c(
+      unique(ymax) * 1.10,
+      unique(ymax) * 1.25
+    ),
+
+    bar_height = unique(ymax) * 0.05
+
+  ) %>%
+  ungroup()
+
+#--------------------------------------------------------------------
+
+Grafico_bp2_sex <- ggplot(
+  Datos_PET,
+  aes(
+    x = Region,
+    y = SUV,
+    fill = SexGroup
+  )
+) +
+
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.6,
+    width = 0.6,
+    position = position_dodge(width = 0.8)
+  ) +
+
+  geom_jitter(
+    aes(color = SexGroup),
+    position = position_jitterdodge(
+      jitter.width = 0.15,
+      dodge.width = 0.8
+    ),
+    size = 2,
+    alpha = 0.6,
+    show.legend = FALSE
+  ) +
+
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 23,
+    size = 3,
+    fill = "white",
+    position = position_dodge(width = 0.8)
+  ) +
+
+  stat_summary(
+    fun.data = mean_sdl,
+    fun.args = list(mult = 1),
+    geom = "errorbar",
+    width = 0.2,
+    position = position_dodge(width = 0.8)
+  ) +
+  
+  geom_segment(
+    data = pvals_manual,
+    aes(
+      x = xmin,
+      xend = xmax,
+      y = y.position,
+      yend = y.position
+    ),
+    inherit.aes = FALSE,
+    linewidth = 0.5
+  ) +
+
+  geom_segment(
+    data = pvals_manual,
+    aes(
+      x = xmin,
+      xend = xmin,
+      y = y.position,
+      yend = y.position - bar_height
+    ),
+    inherit.aes = FALSE,
+    linewidth = 0.5
+  ) +
+
+  geom_segment(
+    data = pvals_manual,
+    aes(
+      x = xmax,
+      xend = xmax,
+      y = y.position,
+      yend = y.position - bar_height
+    ),
+    inherit.aes = FALSE,
+    linewidth = 0.5
+  ) +
+
+  geom_text(
+    data = pvals_manual,
+    aes(
+      x = xmid,
+      y = y.position + 0.02 * ymax,
+      label = p.signif
+    ),
+    inherit.aes = FALSE,
+    size = 6,
+    fontface = "bold"
+  ) +
+
+  labs(
+    x = "Region",
+    y = expression(SUV[mean]),
+    fill = "Sex-Group"
+  ) +
+
+  theme_classic(base_size = 14) +
+
+  theme(
+    plot.title = element_text(
+      hjust = 0.5,
+      face = "bold"
+    ),
+    axis.text.x = element_text(
+      angle = 0,
+      hjust = 0.5
+    ),
+    legend.position = "right"
+  ) +
+
+  scale_fill_brewer(palette = "Set2") +
+  scale_color_brewer(palette = "Set2")
+
+Grafico_bp2_sex
+```
+
+# Estudi dinàmic
+
+## Caròtida i Cava
+
+Segons Júlia:
+Per a seleccionar la carótida hem d'anar a l'imatge del PET i cercar per l'anatomia d'aquesta. A la vista coronal, a la base cel cervell, a una altura inferior, on es pot observar la base del crani, anem a trovar una anatomia que té forma de "Y" i es divideix en dos seccions que arriben a la base del crani. Axò hauria de ser la carótida. Anem a comprobar si aquesta anatomia de les carótides correspon a els dos punts inferiors que apareixen a la T2, perque aquests són fàcilment identificables, però l'anatomia amb forma de "Y" no és tan fàcilment idientificable.
+
+Al pacient 1799, podem identificar la carótica baix dels recesos laterals (lateral recess) i al costat del flocolus i paraflocolus (floccolus i parafloccolus) i de la mèdula, en concret del nuclis coclear ventral i dorsal (Ventral and dorsal cochlear nucleus).
+
+```{r}
+rm(list = ls())
+
+Datos_Suj <- read.csv(
+  "/Users/Salva/Documents/Biofísica - UAM/TFM/Código Datos Sujetos/Datos Sujetos.csv"
+)
+
+sujetos <- c(
+  1799,
+  1805,1806,1807,1808,1810,
+  1811,1812,1813,1814,1833,
+  1831
+)
+
+ruta_base <- "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/PTAC"
+ruta_base_2 <- "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/TTAC"
+
+IDIF <- list()
+
+for(suj in sujetos){
+
+  ruta_suj <- file.path(ruta_base, suj)
+
+  archivos <- lapply(1:24, function(i){
+
+    archivo <- file.path(
+      ruta_suj,
+      paste0("IDIF - ", suj, " - ", i, ".csv")
+    )
+
+    if(file.exists(archivo)){
+
+      read.csv(archivo)
+
+    } else {
+
+      NA
+
+    }
+
+  })
+
+  IDIF[[as.character(suj)]] <- archivos
+}
+
+TTAC <- list()
+
+for(suj in sujetos){
+
+  ruta_suj <- file.path(ruta_base_2, suj)
+
+  archivos <- lapply(1:24, function(i){
+
+    archivo <- file.path(
+      ruta_suj,
+      paste0("TTAC - ", suj, " - ", i, ".csv")
+    )
+
+    if(file.exists(archivo)){
+
+      read.csv(archivo)
+
+    } else {
+
+      NA
+
+    }
+
+  })
+
+  TTAC[[as.character(suj)]] <- archivos
+}
+
+# SUV
+
+SUV <- function(Activitat_ROI, Dosi_administrada, Pes_pacient){
+
+  Activitat_ROI / ((Dosi_administrada * 10^6) / Pes_pacient)
+
+}
+
+#Carótida
+
+Datos_Carotida <- data.frame()
+
+for(i in seq_along(sujetos)){
+
+  suj <- sujetos[i]
+
+  dosis <- Datos_Suj$Dosis.Inyección[i]
+  sex <- Datos_Suj$Gender[i]
+  grupo <- Datos_Suj$Group[i]
+  peso  <- Datos_Suj$Peso[i]
+
+  roi_carotida <- sapply(
+    IDIF[[as.character(suj)]],
+    function(x){
+
+      if(all(is.na(x))){
+
+        NA
+
+      } else {
+
+        x$Mean..SV.[1]
+
+      }
+
+    }
+  )
+
+  df <- data.frame(
+    Dosis = rep(dosis, 24),
+    Peso = rep(peso, 24),
+    Sujeto = rep(suj, 24),
+    Grupo = rep(grupo,24),
+    Sex = rep(sex,24),
+    Frames = 1:24,
+    ROIs_Carotida = roi_carotida
+  )
+
+  Datos_Carotida <- rbind(
+    Datos_Carotida,
+    df
+  )
+}
+
+Datos_Carotida$SUV <- SUV(
+  Datos_Carotida$ROIs_Carotida,
+  Datos_Carotida$Dosis,
+  Datos_Carotida$Peso
+)
+
+#Cava
+
+Datos_Cava <- data.frame()
+
+for(i in seq_along(sujetos)){
+
+  suj <- sujetos[i]
+
+  dosis <- Datos_Suj$Dosis.Inyección[i]
+  grupo <- Datos_Suj$Group[i]
+  sex <- Datos_Suj$Gender[i]
+  peso  <- Datos_Suj$Peso[i]
+
+  roi_cava <- sapply(
+    IDIF[[as.character(suj)]],
+    function(x){
+
+      if(all(is.na(x))){
+
+        NA
+
+      } else {
+
+        x$Mean..SV.[2]
+
+      }
+
+    }
+  )
+
+  df <- data.frame(
+    Dosis = rep(dosis, 24),
+    Peso = rep(peso, 24),
+    Sujeto = rep(suj, 24),
+    Grupo = rep(grupo,24),
+    Sex = rep(sex,24),
+    Frames = 1:24,
+    ROIs_Cava = roi_cava
+  )
+
+  Datos_Cava <- rbind(
+    Datos_Cava,
+    df
+  )
+}
+
+Datos_Cava$SUV <- SUV(
+  Datos_Cava$ROIs_Cava,
+  Datos_Cava$Dosis,
+  Datos_Cava$Peso
+)
+
+#Hipotálamo
+
+Datos_Hyp <- data.frame()
+
+for(i in seq_along(sujetos)){
+
+  suj <- sujetos[i]
+
+  dosis <- Datos_Suj$Dosis.Inyección[i]
+  grupo <- Datos_Suj$Group[i]
+  peso  <- Datos_Suj$Peso[i]
+  sex <- Datos_Suj$Gender[i]
+
+  roi_Hyp <- sapply(
+    TTAC[[as.character(suj)]],
+    function(x){
+
+      if(all(is.na(x))){
+
+        NA
+
+      } else {
+
+        x$Mean..SV.[1]
+
+      }
+
+    }
+  )
+
+  df <- data.frame(
+    Dosis = rep(dosis, 24),
+    Peso = rep(peso, 24),
+    Sujeto = rep(suj, 24),
+    Grupo = rep(grupo,24),
+    Sex = rep(sex,24),
+    Frames = 1:24,
+    ROIs_Hyp = roi_Hyp
+  )
+
+  Datos_Hyp <- rbind(
+    Datos_Hyp,
+    df
+  )
+}
+
+Datos_Hyp$SUV <- SUV(
+  Datos_Hyp$ROIs_Hyp,
+  Datos_Hyp$Dosis,
+  Datos_Hyp$Peso
+)
+
+#Tálamo
+
+Datos_Thl <- data.frame()
+
+for(i in seq_along(sujetos)){
+
+  suj <- sujetos[i]
+
+  dosis <- Datos_Suj$Dosis.Inyección[i]
+  grupo <- Datos_Suj$Group[i]
+  sex <- Datos_Suj$Gender[i]
+  peso  <- Datos_Suj$Peso[i]
+
+  roi_Thl <- sapply(
+    TTAC[[as.character(suj)]],
+    function(x){
+
+      if(all(is.na(x))){
+
+        NA
+
+      } else {
+
+        x$Mean..SV.[2]
+
+      }
+
+    }
+  )
+
+  df <- data.frame(
+    Dosis = rep(dosis, 24),
+    Peso = rep(peso, 24),
+    Sujeto = rep(suj, 24),
+    Grupo = rep(grupo,24),
+    Sex = rep(sex,24),
+    Frames = 1:24,
+    ROIs_Thl = roi_Thl
+  )
+
+  Datos_Thl <- rbind(
+    Datos_Thl,
+    df
+  )
+}
+
+Datos_Thl$SUV <- SUV(
+  Datos_Thl$ROIs_Thl,
+  Datos_Thl$Dosis,
+  Datos_Thl$Peso
+)
+
+#Hipocampo
+
+Datos_Hpp <- data.frame()
+
+for(i in seq_along(sujetos)){
+
+  suj <- sujetos[i]
+
+  dosis <- Datos_Suj$Dosis.Inyección[i]
+  grupo <- Datos_Suj$Group[i]
+  peso  <- Datos_Suj$Peso[i]
+  sex <- Datos_Suj$Gender[i]
+
+  roi_Hpp <- sapply(
+    TTAC[[as.character(suj)]],
+    function(x){
+
+      if(all(is.na(x))){
+
+        NA
+
+      } else {
+
+        x$Mean..SV.[3]
+
+      }
+
+    }
+  )
+
+  df <- data.frame(
+    Dosis = rep(dosis, 24),
+    Peso = rep(peso, 24),
+    Sujeto = rep(suj, 24),
+    Grupo = rep(grupo,24),
+    Sex = rep(sex,24),
+    Frames = 1:24,
+    ROIs_Hpp = roi_Hpp
+  )
+
+  Datos_Hpp <- rbind(
+    Datos_Hpp,
+    df
+  )
+}
+
+Datos_Hpp$SUV <- SUV(
+  Datos_Hpp$ROIs_Hpp,
+  Datos_Hpp$Dosis,
+  Datos_Hpp$Peso
+)
+```
+
+Suavizamos los datos:
+
+```{r}
+smooth_loess <- function(x, frames, span = 0.4){
+  loess_fit <- loess(x ~ frames, span = span, na.action = na.exclude)
+  as.numeric(predict(loess_fit))
+}
+```
+
+```{r}
+Datos_Carotida$SUV_smooth <- ave(
+  Datos_Carotida$SUV,
+  Datos_Carotida$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Cava$SUV_smooth <- ave(
+  Datos_Cava$SUV,
+  Datos_Cava$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Hyp$SUV_smooth <- ave(
+  Datos_Hyp$SUV,
+  Datos_Hyp$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Thl$SUV_smooth <- ave(
+  Datos_Thl$SUV,
+  Datos_Thl$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Hpp$SUV_smooth <- ave(
+  Datos_Hpp$SUV,
+  Datos_Hpp$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+#------------------------------------------------------
+
+Datos_Carotida$ROI_smooth <- ave(
+  Datos_Carotida$ROIs_Carotida*10e-6,
+  Datos_Carotida$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Cava$ROI_smooth <- ave(
+  Datos_Cava$ROIs_Cava*10e-6,
+  Datos_Cava$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Hyp$ROI_smooth <- ave(
+  Datos_Hyp$ROIs_Hyp*10e-6,
+  Datos_Hyp$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Thl$ROI_smooth <- ave(
+  Datos_Thl$ROIs_Thl*10e-6,
+  Datos_Thl$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+
+Datos_Hpp$ROI_smooth <- ave(
+  Datos_Hpp$ROIs_Hpp*10e-6,
+  Datos_Hpp$Sujeto,
+  FUN = function(x){
+    smooth_loess(x, frames = 1:length(x), span = 0.4)
+  }
+)
+```
+
+```{r}
+#Guardamos los datos de las PTAC y TTAC
+
+write.csv(Datos_Carotida, "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/TACs/PTAC_Carotida.csv",row.names = FALSE)
+write.csv(Datos_Cava, "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/TACs/PTAC_Cava.csv",row.names = FALSE)
+
+write.csv(Datos_Hyp, "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/TACs/TTAC_Hyp.csv",row.names = FALSE)
+write.csv(Datos_Thl, "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/TACs/TTAC_Thl.csv",row.names = FALSE)
+write.csv(Datos_Hpp, "/Users/Salva/Documents/Biofísica - UAM/TFM/Cálculos/Parte dinámica/TACs/TTAC_Hpp.csv",row.names = FALSE)
+```
+
+## IDIF's
+
+```{r}
+duraciones <- c(
+  rep(30,10),
+  rep(60,5),
+  rep(120,5),
+  rep(300,2),
+  rep(600,2)
+)
+
+tiempo_inicio <- cumsum(c(0, duraciones[-length(duraciones)]))
+
+tiempo_medio <- cumsum(duraciones) - duraciones/2
+
+Datos_Carotida$Tiempo <- rep(tiempo_medio,
+                             times = length(unique(Datos_Carotida$Sujeto)))
+
+Datos_Carotida$Tiempo_min <- Datos_Carotida$Tiempo / 60
+
+IF_Car <- ggplot(Datos_Carotida, aes(x = Frames, y = SUV)) + 
+  geom_line(color = "black", linewidth = 0.6) +
+  geom_point(color = "black", size = 1) +
+  facet_wrap(~ Sujeto, scales = "free_y") +
+  labs(
+    title = "PTAC IDIF by subject - Carotid",
+    x = "Frame",
+    y = expression(SUV[mean])
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 12),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text = element_text(color = "black"),
+    axis.title = element_text(face = "bold"),
+    panel.border = element_rect(color = "black"),
+    legend.position = "none"
+  )
+
+IF_Car
+```
+
+```{r}
+IF_Cav <- ggplot(Datos_Cava, aes(x = Frames, y = SUV)) + 
+  geom_line(color = "black", linewidth = 0.6) +
+  geom_point(color = "black", size = 1) +
+  facet_wrap(~ Sujeto, scales = "free_y") +
+  labs(
+    title = "PTAC IDIF by subject - Vena Cava",
+    x = "Frame",
+    y = "SUV"
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 12),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text = element_text(color = "black"),
+    axis.title = element_text(face = "bold"),
+    panel.border = element_rect(color = "black"),
+    legend.position = "none"
+  )
+
+IF_Cav
+```
+
+## TTCA's
+
+```{r}
+TTCA_Hyp <- ggplot(Datos_Hyp, aes(x = Frames, y = SUV_smooth)) + 
+  geom_line(color = "black", linewidth = 0.6) +
+  geom_point(color = "black", size = 1) +
+  facet_wrap(~ Sujeto, scales = "free_y") +
+  labs(
+    title = "TTCA IDIF by subject - Hipothalamus",
+    x = "Frame",
+    y = expression(SUV[mean])
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 12),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text = element_text(color = "black"),
+    axis.title = element_text(face = "bold"),
+    panel.border = element_rect(color = "black"),
+    legend.position = "none"
+  )
+
+TTCA_Hyp
+```
+
+```{r}
+TTCA_Thl <- ggplot(Datos_Thl, aes(x = Frames, y = SUV_smooth)) + 
+  geom_line(color = "black", linewidth = 0.6) +
+  geom_point(color = "black", size = 1) +
+  facet_wrap(~ Sujeto, scales = "free_y") +
+  labs(
+    title = "TTAC IDIF by subject - Thalamus",
+    x = "Frame",
+    y = expression(SUV[mean])
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 12),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text = element_text(color = "black"),
+    axis.title = element_text(face = "bold"),
+    panel.border = element_rect(color = "black"),
+    legend.position = "none"
+  )
+
+TTCA_Thl
+```
+
+```{r}
+TTCA_Hpp <- ggplot(Datos_Hpp, aes(x = Frames, y = SUV_smooth)) + 
+  geom_line(color = "black", linewidth = 0.6) +
+  geom_point(color = "black", size = 1) +
+  facet_wrap(~ Sujeto, scales = "free_y") +
+  labs(
+    title = "TTAC IDIF by subject - Hippocampus",
+    x = "Frame",
+    y = expression(SUV[mean])
+  ) +
+  theme_bw(base_size = 11) +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5, size = 12),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(face = "bold"),
+    panel.grid = element_blank(),
+    axis.text = element_text(color = "black"),
+    axis.title = element_text(face = "bold"),
+    panel.border = element_rect(color = "black"),
+    legend.position = "none"
+  )
+
+TTCA_Hpp
+```
+
+## Anàlisi: PatLak
+
+```{r}
+#Grup
+Datos_HFHS_Carot <- subset(Datos_Carotida, Grupo == 'HFHS')
+Datos_LFLS_Carot <- subset(Datos_Carotida, Grupo == 'LFLS')
+
+Datos_HFHS_Hyp <- subset(Datos_Hyp, Grupo == 'HFHS')
+Datos_LFLS_Hyp <- subset(Datos_Hyp, Grupo == 'LFLS')
+Datos_HFHS_Thl <- subset(Datos_Thl, Grupo == 'HFHS')
+Datos_LFLS_Thl <- subset(Datos_Thl, Grupo == 'LFLS')
+Datos_HFHS_Hpp <- subset(Datos_Hpp, Grupo == 'HFHS')
+Datos_LFLS_Hpp <- subset(Datos_Hpp, Grupo == 'LFLS')
+
+#Sexe
+
+Datos_HFHS_Carot_M <- subset(Datos_HFHS_Carot, Sex == 'Male')
+Datos_LFLS_Carot_M <- subset(Datos_LFLS_Carot, Sex == 'Male')
+
+Datos_HFHS_Hyp_M <- subset(Datos_HFHS_Hyp, Sex == 'Male')
+Datos_LFLS_Hyp_M <- subset(Datos_LFLS_Hyp, Sex == 'Male')
+Datos_HFHS_Thl_M <- subset(Datos_HFHS_Thl, Sex == 'Male')
+Datos_LFLS_Thl_M <- subset(Datos_LFLS_Thl, Sex == 'Male')
+Datos_HFHS_Hpp_M <- subset(Datos_HFHS_Hpp, Sex == 'Male')
+Datos_LFLS_Hpp_M <- subset(Datos_LFLS_Hpp, Sex == 'Male')
+
+Datos_HFHS_Carot_F <- subset(Datos_HFHS_Carot, Sex == 'Female')
+Datos_LFLS_Carot_F <- subset(Datos_LFLS_Carot, Sex == 'Female')
+
+Datos_HFHS_Hyp_F <- subset(Datos_HFHS_Hyp, Sex == 'Female')
+Datos_LFLS_Hyp_F <- subset(Datos_LFLS_Hyp, Sex == 'Female')
+Datos_HFHS_Thl_F <- subset(Datos_HFHS_Thl, Sex == 'Female')
+Datos_LFLS_Thl_F <- subset(Datos_LFLS_Thl, Sex == 'Female')
+Datos_HFHS_Hpp_F <- subset(Datos_HFHS_Hpp, Sex == 'Female')
+Datos_LFLS_Hpp_F <- subset(Datos_LFLS_Hpp, Sex == 'Female')
+```
+
+```{r}
+duraciones <- c(
+  rep(30,10),
+  rep(60,5),
+  rep(120,5),
+  rep(300,2),
+  rep(600,2)
+)
+
+inicio <- c(0, cumsum(duraciones)[-length(duraciones)])
+fin <- cumsum(duraciones)
+
+tiempo <- (inicio + fin) / 2 / 60
+
+# FUNCIÓ DE PATLAK
+Patlak <- function(Cp, Ct, t, tstar = 15){
+
+  idx_valid <- which(!is.na(Cp) & !is.na(Ct) & Cp > 0)
+
+  Cp <- Cp[idx_valid]
+  Ct <- Ct[idx_valid]
+  t  <- t[idx_valid]
+
+  if(length(Cp) < 5) return(NULL)
+
+  A <- numeric(length(t))
+
+  for(i in 2:length(t)){
+    A[i] <- trapz(t[1:i], Cp[1:i]) #Càlcul de l'integral numèrica amb trapz
+  }
+
+  X <- A / Cp #Càlcul de la X de patlak
+  Y <- Ct / Cp #Càlcul de la Y de patlak
+
+  idx_fit <- which(t >= tstar)
+
+  if(length(idx_fit) < 3) return(NULL)
+
+  fit <- lm(Y[idx_fit] ~ X[idx_fit]) #Ací està lo important: fer el fit: K_i i b
+
+  list(
+    X = X,
+    Y = Y,
+    fit = fit
+  )
+}
+
+#-----------------------------
+
+Datos <- list(
+
+  Male = list(
+    HFHS = list(
+      Carot = Datos_HFHS_Carot_M,
+      Hyp   = Datos_HFHS_Hyp_M,
+      Thl   = Datos_HFHS_Thl_M,
+      Hpp   = Datos_HFHS_Hpp_M
+    ),
+    LFLS = list(
+      Carot = Datos_LFLS_Carot_M,
+      Hyp   = Datos_LFLS_Hyp_M,
+      Thl   = Datos_LFLS_Thl_M,
+      Hpp   = Datos_LFLS_Hpp_M
+    )
+  ),
+
+  Female = list(
+    HFHS = list(
+      Carot = Datos_HFHS_Carot_F,
+      Hyp   = Datos_HFHS_Hyp_F,
+      Thl   = Datos_HFHS_Thl_F,
+      Hpp   = Datos_HFHS_Hpp_F
+    ),
+    LFLS = list(
+      Carot = Datos_LFLS_Carot_F,
+      Hyp   = Datos_LFLS_Hyp_F,
+      Thl   = Datos_LFLS_Thl_F,
+      Hpp   = Datos_LFLS_Hpp_F
+    )
+  )
+
+)
+
+
+Resultados <- data.frame()
+Datos_Grafica <- data.frame()
+
+#-----------------------------------------------------
+
+# Bucle
+for(sex in names(Datos)){
+
+  for(diet in names(Datos[[sex]])){
+
+    data_group <- Datos[[sex]][[diet]]
+
+    ROIs <- list(
+      Hyp = data_group$Hyp,
+      Thl = data_group$Thl,
+      Hpp = data_group$Hpp
+    )
+
+    Cp_data <- data_group$Carot
+
+    sujetos <- unique(Cp_data$Sujeto)
+
+    for(roi in names(ROIs)){
+
+      ROI <- ROIs[[roi]]
+
+      for(suj in sujetos){
+
+        # CP (carótida)
+        Cp <- Cp_data$ROI_smooth[
+          Cp_data$Sujeto == suj
+        ]
+
+        # CT (ROI)
+        Ct <- ROI$ROI_smooth[
+          ROI$Sujeto == suj
+        ]
+
+        # PATLAK
+        res <- Patlak(Cp, Ct, tiempo, tstar = 15)
+
+        if(is.null(res)) next
+
+        fit <- res$fit
+        resumen <- summary(fit)
+
+        pendiente <- coef(fit)[2]
+        intercepto <- coef(fit)[1]
+
+        error_std <- resumen$coefficients[2,2]
+        pvalor <- resumen$coefficients[2,4]
+
+        IC <- confint(fit)
+
+        R2 <- resumen$r.squared
+
+        #------------------
+        
+        Resultados <- rbind(
+          Resultados,
+          data.frame(
+            Sujeto = suj,
+            Sexo = sex,
+            Dieta = diet,
+            ROI = roi,
+            Ki = pendiente,
+            V0 = intercepto,
+            Error_Estandar = error_std,
+            IC95_inf = IC[2,1],
+            IC95_sup = IC[2,2],
+            p_value = pvalor,
+            R2 = R2
+          )
+        )
+
+        #------------------------
+        Datos_Grafica <- rbind(
+          Datos_Grafica,
+          data.frame(
+            Sujeto = factor(suj),
+            Sexo = sex,
+            Dieta = diet,
+            ROI = roi,
+            X = res$X,
+            Y = res$Y
+          )
+        )
+
+      }
+    }
+  }
+}
+
+
+Resultados <- Resultados %>%
+  arrange(Sexo, Dieta, ROI, Sujeto)
+
+print(Resultados)
+
+write.csv(Resultados, "Resultados_Patlak.csv", row.names = FALSE)
+
+Resumen <- Resultados %>%
+  group_by(Sexo, Dieta, ROI) %>%
+  summarise(
+    N = n(),
+    Ki_Media = mean(Ki),
+    Ki_SD = sd(Ki),
+    Ki_Min = min(Ki),
+    Ki_Max = max(Ki),
+    R2_Medio = mean(R2),
+    .groups = "drop"
+  )
+
+print(Resumen)
+
+#write.csv(Resumen, "Resumen_Patlak.csv", row.names = FALSE)
+
+kable(Resultados, digits = 4,
+      caption = "Resultados del análisis de Patlak")
+
+# Gràfica
+Datos_Grafica <- Datos_Grafica %>%
+  mutate(
+    Grupo = interaction(Sexo, Dieta, sep = "-")
+  )
+
+p <- ggplot(
+  Datos_Grafica,
+  aes(
+    X,
+    Y,
+    colour = Grupo
+  )
+) +
+
+  geom_point(
+    size = 2,
+    alpha = 0.65
+  ) +
+
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    linewidth = 1
+  ) +
+
+  facet_grid(
+    ROI ~ Sujeto,
+    scales = "free"
+  ) +
+
+  scale_colour_brewer(
+    palette = "Set2"
+  ) +
+
+  labs(
+    x = expression(frac(integral(C[p](t)*dt), C[p](t))),
+    y = expression(frac(C[t](t), C[p](t))),
+    colour = "Sex-Diet"
+  ) +
+
+  theme_bw(base_size = 14) +
+
+theme(
+
+  strip.background = element_rect(
+    fill = "white",
+    colour = "black"
+  ),
+
+  strip.text = element_text(
+    face = "bold"
+  ),
+
+  legend.position = "right",
+
+  axis.title = element_text(
+    face = "bold"
+  ),
+
+  axis.text = element_text(
+    colour = "black"
+  ),
+
+  panel.grid.major = element_line(
+    colour = "grey88",
+    linewidth = 0.35
+  ),
+
+  panel.grid.minor = element_line(
+    colour = "grey95",
+    linewidth = 0.20
+  )
+
+)
+  
+print(p)
+
+ggsave(
+  "Patlak_Todos_Sujetos.png",
+  p,
+  width = 14,
+  height = 10,
+  dpi = 300
+)
+
+# Gràfica K_i
+
+Resultados <- Resultados %>%
+  mutate(
+    Grupo = interaction(Sexo, Dieta, sep = "-")
+  )
+
+p2 <- ggplot(
+  Resultados,
+  aes(
+    x = ROI,
+    y = Ki,
+    fill = Grupo
+  )
+) +
+
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.6,
+    width = 0.6,
+    position = position_dodge(width = 0.8)
+  ) +
+
+  geom_jitter(
+    aes(color = Grupo),
+    position = position_jitterdodge(
+      jitter.width = 0.15,
+      dodge.width = 0.8
+    ),
+    size = 2,
+    alpha = 0.6,
+    show.legend = FALSE
+  ) +
+
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 23,
+    size = 3,
+    fill = "white",
+    position = position_dodge(width = 0.8)
+  ) +
+
+  stat_summary(
+    fun.data = mean_sdl,
+    fun.args = list(mult = 1),
+    geom = "errorbar",
+    width = 0.20,
+    position = position_dodge(width = 0.8)
+  ) +
+
+  scale_fill_brewer(
+    palette = "Set2"
+  ) +
+
+  scale_color_brewer(
+    palette = "Set2"
+  ) +
+
+  labs(
+    x = "Region",
+    y = "Ki",
+    fill = "Sex-Diet"
+  ) +
+
+  theme_classic(base_size = 14) +
+
+  theme(
+
+    axis.title = element_text(
+      face = "bold"
+    ),
+
+    axis.text = element_text(
+      colour = "black"
+    ),
+
+    legend.position = "right"
+
+  )
+
+print(p2)
+
+#ggsave(
+#  "Distribucion_Ki.png",
+#  p2,
+#  width = 8,
+#  height = 6,
+#  dpi = 300
+#)
+```
+```{r}
+lm_Hyp_plt <- lm(Ki ~ Dieta*Sexo, #+ Glc + BW,  
+                  data = subset(Resultados, ROI == 'Hyp'))
+Ajust_lm_Hyp_plt <- step(lm_Hyp_plt)
+Anova(Ajust_lm_Hyp_plt, type = 3)
+summary(Ajust_lm_Hyp_plt)
+```
+
+```{r}
+lm_Thl_plt <- lm(Ki ~ Dieta*Sexo, #+ Glc + BW,  
+                  data = subset(Resultados, ROI == 'Thl'))
+Ajust_lm_Thl_plt <- step(lm_Thl_plt)
+Anova(Ajust_lm_Thl_plt, type = 3)
+summary(Ajust_lm_Thl_plt)
+```
+
+```{r}
+lm_Hpp_plt <- lm(Ki ~ Dieta*Sexo, #+ Glc + BW,  
+                  data = subset(Resultados, ROI == 'Hpp'))
+Ajust_lm_Hpp_plt <- step(lm_Hpp_plt)
+Anova(Ajust_lm_Hpp_plt, type = 3)
+summary(Ajust_lm_Hpp_plt)
+```
+
+## Mètode de compartimentació
+
+Feng, D., Wong, K. P., Wu, C. M., & Siu, W. C. (1997). A technique for extracting physiological parameters and the required input function simultaneously from PET image measurements: theory and simulation study. IEEE transactions on information technology in biomedicine : a publication of the IEEE Engineering in Medicine and Biology Society, 1(4), 243–254. https://doi.org/10.1109/4233.681168
+
+Bàsicament s'ha definit una funció $<<$pred_fdg$>>$ que depén de $t_{ini}, t_{fin}, K_1, K_2, K_3, K_4, C_p$ i consistix en una reoslució numèrica de les equacions diferenciasl acobladres:
+
+$$
+\begin{cases} \frac{dc_e^*\left(t\right)}{dt} = K_1^*c_p^*\left(t\right) - \left(K_2^*-K_3^*\right)c_e^*\left(t\right) + K_4^*c_m^*\left(t\right) \\ \frac{dc_m^*}{dt} = K_3^*c_e^*\left(t\right) - K_4^*c_m^*\left(t\right) \\ c_i^*\left(t\right) = c_e^*\left(t\right) + c_m^*\left(t\right)\end{cases}
+$$
+
+junt amb la construcció d'una malla temporal. Posteriorment, per a cada temps, definit com a temps central, es construix una $\langle c_i^* \rangle$ a través d'una definició integral.
+
+Es definix una funció d'ajust que retorna els residus a través de $\text{residu} = c_{i_{exp}}^* - \langle c_i^*\rangle$ i on s'inicialitzen, les constants. Aquesta funció d'ajust és, posteriorment, utilitzada a l bucle principal.
+
+Dins aquest bucle, per a cada sexe i cada dieta s'analitzen les tres ROI's. És realitza un ajust, a través de la funció d'ajust definida anteriorment. Ací el que es fa és realizar cíclicament bucles per a trobar els millors valors dels paràmetres, que s'ajusten a les dades experimentals, i després utilitzar la funció de predi  cció (model) per a obtindre les corves.
+
+```{r}
+sujetos <- c(
+  1799,
+  1805, 1806, 1807, 1808, 1810,
+  1811, 1812, 1813, 1814, 1833,
+  1831
+)
+
+duraciones <- c(
+  rep(30, 10),
+  rep(60, 5),
+  rep(120, 5),
+  rep(300, 2),
+  rep(600, 2)
+)
+
+t_fin_frames <- cumsum(duraciones) / 60
+t_ini_frames <- c(0, head(t_fin_frames, -1))
+
+stopifnot(
+  length(t_ini_frames) == 24,
+  length(t_fin_frames) == 24
+)
+
+#Model FDG
+pred_fdg <- function(tiempo_ini, tiempo_fin, Cp,
+                     K1, K2, K3, K4 = 0,
+                     dt = 0.02) {
+
+  n <- length(tiempo_ini)
+  if(length(tiempo_fin) != n || length(Cp) != n)
+    stop("Las dimensiones de los datos no coinciden.")
+  if(any(!is.finite(c(tiempo_ini, tiempo_fin, Cp))))
+    stop("Hay valores no finitos en los datos.")
+  if(any(tiempo_fin <= tiempo_ini))
+    stop("Hay frames con duración nula o negativa.")
+  if(any(diff(tiempo_ini) <= 0))
+    stop("Los tiempos iniciales no están ordenados.")
+  if(any(diff(tiempo_fin) <= 0))
+    stop("Los tiempos finales no están ordenados.")
+  if(any(tiempo_ini[-1] < tiempo_fin[-n]))
+    stop("Los frames se solapan.")
+  if(any(c(K1, K2, K3, K4) < 0))
+    stop("Los parámetros no pueden ser negativos.")
+
+  t_centre <- (tiempo_ini + tiempo_fin) / 2
+
+  Cp_fun <- approxfun(x = t_centre,y = Cp,rule = 2)
+
+  modelo <- function(time, state, parms) {
+
+    Ce <- state[1]
+    Cm <- state[2]
+
+    Cp_t <- Cp_fun(time)
+
+    dCe <- K1 * Cp_t - (K2 + K3) * Ce + K4 * Cm
+    dCm <- K3 * Ce - K4 * Cm
+
+    list(c(dCe, dCm))}
+
+  grid <- sort(unique(c(0,seq(0, max(tiempo_fin), by = dt),tiempo_ini,tiempo_fin)))
+
+  out <- deSolve::ode(
+    y = c(Ce = 0, Cm = 0),
+    times = grid,
+    func = modelo,
+    parms = NULL,
+    method = "lsoda"
+  )
+
+  tt <- out[, "time"]
+  Ci_model <- out[, "Ce"] + out[, "Cm"]
+
+  pred <- vapply(seq_len(n), function(i) {
+    idx <- which(tt >= tiempo_ini[i] & tt <= tiempo_fin[i])
+
+    if(length(idx) < 2)
+      stop("No hay suficientes puntos para integrar el frame ", i)
+
+    integral <- sum(
+      diff(tt[idx]) *(Ci_model[idx[-1]] + Ci_model[idx[-length(idx)]]) / 2)
+
+    integral / (tiempo_fin[i] - tiempo_ini[i])}, numeric(1))
+
+  return(pred)}
+
+#Ajust
+fit_fdg <- function(ti, tf, Cp, Ci, par_ini) {
+
+  if(length(ti) != length(tf) ||
+     length(ti) != length(Cp) ||
+     length(ti) != length(Ci)) {
+    stop("Las dimensiones de los datos no coinciden.")}
+
+  residus <- function(par) {
+
+    pred <- pred_fdg(ti, tf, Cp,K1 = par["K1"],
+                     K2 = par["K2"],
+                     K3 = par["K3"],
+                     K4 = 0)
+    Ci - pred}
+
+  minpack.lm::nls.lm(par = par_ini,
+                     fn = residus,
+                     lower = c(
+                       K1 = 0.0001,
+                       K2 = 0.0001,
+                       K3 = 0.0001),
+                     upper = c(
+                       K1 = 2,
+                       K2 = 2,
+                       K3 = 1),
+                     control = minpack.lm::nls.lm.control(
+                       maxiter = 200))
+  }
+
+
+#---------------------------------
+Datos <- list(
+
+  Male = list(
+    HFHS = list(
+      Carot = Datos_HFHS_Carot_M,
+      Hyp   = Datos_HFHS_Hyp_M,
+      Thl   = Datos_HFHS_Thl_M,
+      Hpp   = Datos_HFHS_Hpp_M
+    ),
+    LFLS = list(
+      Carot = Datos_LFLS_Carot_M,
+      Hyp   = Datos_LFLS_Hyp_M,
+      Thl   = Datos_LFLS_Thl_M,
+      Hpp   = Datos_LFLS_Hpp_M
+    )
+  ),
+
+  Female = list(
+    HFHS = list(
+      Carot = Datos_HFHS_Carot_F,
+      Hyp   = Datos_HFHS_Hyp_F,
+      Thl   = Datos_HFHS_Thl_F,
+      Hpp   = Datos_HFHS_Hpp_F
+    ),
+    LFLS = list(
+      Carot = Datos_LFLS_Carot_F,
+      Hyp   = Datos_LFLS_Hyp_F,
+      Thl   = Datos_LFLS_Thl_F,
+      Hpp   = Datos_LFLS_Hpp_F
+    )
+  )
+
+)
+
+Resultados_comp <- data.frame()
+Datos_Grafica_comp <- data.frame()
+#---------------------------------
+
+#Bucle
+for(sex in names(Datos)){
+  
+  for(diet in names(Datos[[sex]])){
+
+    data_group <- Datos[[sex]][[diet]]
+
+    ROIs <- list(
+      Hyp = data_group$Hyp,
+      Thl = data_group$Thl,
+      Hpp = data_group$Hpp
+    )
+
+    Cp_data <- data_group$Carot
+
+    sujetos <- unique(Cp_data$Sujeto)
+
+    for(roi in names(ROIs)){
+
+      ROI <- ROIs[[roi]]
+      
+      for(suj in sujetos) {
+      
+        cat("Suj:", suj, "\n")
+        flush.console()
+        
+        Cp <- Cp_data$SUV_smooth[
+          Cp_data$Sujeto == suj
+        ]
+
+        Ci <- ROI$SUV_smooth[
+          ROI$Sujeto == suj
+        ]
+
+        if(length(Cp) != 24 || length(Ci) != 24) {
+          cat("Sujeto descartado: número de frames incorrecto.\n")
+          next
+        }
+      
+        idx <- complete.cases(Cp, Ci)
+        Cp <- Cp[idx]
+        Ci <- Ci[idx]
+        ti <- t_ini_frames[idx]
+        tf <- t_fin_frames[idx]
+      
+        if(length(ti) < 10) {
+          cat("Sujeto descartado: menos de 10 frames válidos.\n")
+          next
+        }
+      
+        inicis <- expand.grid(
+          K1 = c(0.02, 0.05, 0.10, 0.20),
+          K2 = c(0.05, 0.15, 0.30),
+          K3 = c(0.005, 0.02, 0.05))
+      
+        ajustes <- vector("list", nrow(inicis))
+      
+        for(i in seq_len(nrow(inicis))) {
+      
+          #cat("Sujeto:", suj,"| Ajuste:", i, "/", nrow(inicis), "\n")
+          #flush.console()
+      
+          par <- as.numeric(inicis[i, ])
+          names(par) <- c("K1", "K2", "K3")
+      
+          fit <- tryCatch(fit_fdg(ti, tf, Cp, Ci,par_ini = par),
+                          error = function(e) {
+                            cat("Error en ajuste", i, ":",
+                                conditionMessage(e), "\n")
+                            NULL})
+      
+          ajustes[[i]] <- list(par_ini = par,fit = fit)}
+      
+        ajustes <- Filter(function(x) {!is.null(x$fit) &&is.finite(x$fit$deviance) && 
+            x$fit$info %in% 1:4},ajustes)
+      
+        if(length(ajustes) == 0) {cat("No se encontró ningún ajuste convergente.\n")
+          next}
+      
+        SSEs <- vapply(ajustes,function(x) x$fit$deviance,numeric(1))
+        best_idx <- which.min(SSEs)
+        fit_best <- ajustes[[best_idx]]$fit
+      
+        K1 <- unname(fit_best$par["K1"])
+        K2 <- unname(fit_best$par["K2"])
+        K3 <- unname(fit_best$par["K3"])
+        K4 <- 0
+        Ki <- (K1 * K3) / (K2 + K3)
+      
+        pred <- pred_fdg(ti, tf, Cp,
+                         K1 = K1,
+                         K2 = K2,
+                         K3 = K3,
+                         K4 = K4)
+      
+        SSE <- sum((Ci - pred)^2)
+        SST <- sum((Ci - mean(Ci))^2)
+        R2 <- if(SST > 0) {1 - SSE / SST} else {NA_real_}
+        RMSE <- sqrt(mean((Ci - pred)^2))
+        t_central <- (ti + tf) / 2
+        
+        Resultados_comp <- rbind(
+          Resultados_comp,
+          data.frame(
+            Sujeto = suj,
+            Sexo = sex,
+            Dieta = diet,
+            ROI = roi,
+            K1 = K1,
+            K2 = K2,
+            K3 = K3,
+            K4 = K4,
+            Ki = Ki,
+            R2 = R2,
+            RMSE = RMSE,
+            SSE = SSE,
+            info = fit_best$info,
+            niter = fit_best$niter,
+            R2 = R2))
+        
+        Datos_Grafica_comp <- rbind(
+          Datos_Grafica_comp,
+          data.frame(
+            Sujeto = factor(suj),
+            Sexo = sex,
+            Dieta = diet,
+            ROI = roi,
+            X = res$X,
+            Y = res$Y))
+      
+        cat("\nSujeto", suj, "finalizado.","\nKi =", Ki,"\nR2 =", R2,"\n")
+      }
+    }
+  }
+}
+
+Resultados_comp <- Resultados_comp %>%
+  arrange(Sexo, Dieta, ROI, Sujeto)
+
+print(Resultados_comp)
+
+Resumen_comp <- Resultados_comp %>%
+  group_by(Sexo, Dieta, ROI) %>%
+  summarise(
+    N = n(),
+    Ki_Media = mean(Ki),
+    Ki_SD = sd(Ki),
+    Ki_Min = min(Ki),
+    Ki_Max = max(Ki),
+    R2_Medio = mean(R2),
+    .groups = "drop"
+  )
+
+print(Resumen_comp)
+
+kable(Resultados_comp, digits = 4,
+      caption = "Resultados método compartimentación")
+
+#Gràfica
+Datos_Grafica_comp <- Datos_Grafica_comp %>%
+  mutate(
+    Grupo = interaction(Sexo, Dieta, sep = "-")
+  )
+
+p_comp <- ggplot(
+  Datos_Grafica_comp,
+  aes(
+    X,
+    Y,
+    colour = Grupo
+  )
+) +
+
+  geom_point(
+    size = 2,
+    alpha = 0.65
+  ) +
+
+  geom_smooth(
+    method = "lm",
+    se = FALSE,
+    linewidth = 1
+  ) +
+
+  facet_grid(
+    ROI ~ Sujeto,
+    scales = "free"
+  ) +
+
+  scale_colour_brewer(
+    palette = "Set2"
+  ) +
+
+  labs(
+    x = 'x_ajusts', #expression(frac(integral(C[p](t)*dt), C[p](t))),
+    y = 'y_ajust', #expression(frac(C[t](t), C[p](t))),
+    colour = "Sex-Diet"
+  ) +
+
+  theme_bw(base_size = 14) +
+
+theme(
+
+  strip.background = element_rect(
+    fill = "white",
+    colour = "black"
+  ),
+
+  strip.text = element_text(
+    face = "bold"
+  ),
+
+  legend.position = "right",
+
+  axis.title = element_text(
+    face = "bold"
+  ),
+
+  axis.text = element_text(
+    colour = "black"
+  ),
+
+  panel.grid.major = element_line(
+    colour = "grey88",
+    linewidth = 0.35
+  ),
+
+  panel.grid.minor = element_line(
+    colour = "grey95",
+    linewidth = 0.20
+  )
+
+)
+  
+print(p_comp)
+
+#Gràfica K_i
+Resultados_comp <- Resultados_comp %>%
+  mutate(
+    Grupo = interaction(Sexo, Dieta, sep = "-")
+  )
+
+p2_comp <- ggplot(
+  Resultados_comp,
+  aes(
+    x = ROI,
+    y = Ki,
+    fill = Grupo
+  )
+) +
+
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.6,
+    width = 0.6,
+    position = position_dodge(width = 0.8)
+  ) +
+
+  geom_jitter(
+    aes(color = Grupo),
+    position = position_jitterdodge(
+      jitter.width = 0.15,
+      dodge.width = 0.8
+    ),
+    size = 2,
+    alpha = 0.6,
+    show.legend = FALSE
+  ) +
+
+  stat_summary(
+    fun = mean,
+    geom = "point",
+    shape = 23,
+    size = 3,
+    fill = "white",
+    position = position_dodge(width = 0.8)
+  ) +
+
+  stat_summary(
+    fun.data = mean_sdl,
+    fun.args = list(mult = 1),
+    geom = "errorbar",
+    width = 0.20,
+    position = position_dodge(width = 0.8)
+  ) +
+
+  scale_fill_brewer(
+    palette = "Set2"
+  ) +
+
+  scale_color_brewer(
+    palette = "Set2"
+  ) +
+
+  labs(
+    x = "Region",
+    y = "Ki",
+    fill = "Sex-Diet"
+  ) +
+
+  theme_classic(base_size = 14) +
+
+  theme(
+
+    axis.title = element_text(
+      face = "bold"
+    ),
+
+    axis.text = element_text(
+      colour = "black"
+    ),
+
+    legend.position = "right"
+
+  )
+
+print(p2_comp)
+
+# write.csv(
+#   Resultados,
+#   paste0("Resultados_FDG_", nombre_roi, ".csv"),
+#   row.names = FALSE
+# )
+```
+
+```{r}
+lm_Hyp_comp <- lm(Ki ~ Dieta*Sexo, #+ Glc + BW,  
+                  data = subset(Resultados_comp, ROI == 'Hyp'))
+Ajust_lm_Hyp_comp <- step(lm_Hyp_comp)
+Anova(Ajust_lm_Hyp_comp, type = 3)
+summary(Ajust_lm_Hyp_comp)
+```
+
+```{r}
+lm_Thl_comp <- lm(Ki ~ Dieta*Sexo, #+ Glc + BW,  
+                  data = subset(Resultados_comp, ROI == 'Thl'))
+Ajust_lm_Thl_comp <- step(lm_Thl_comp)
+Anova(Ajust_lm_Thl_comp)
+summary(Ajust_lm_Thl_comp)
+```
+
+```{r}
+lm_Hpp_comp <- lm(Ki ~ Dieta*Sexo, #+ Glc + BW,  
+                  data = subset(Resultados_comp, ROI == 'Hpp'))
+Ajust_lm_Hpp_comp <- step(lm_Hpp_comp)
+Anova(Ajust_lm_Hpp_comp, type = 3)
+summary(Ajust_lm_Hpp_comp)
+```
+
+El codi dura, aproximadament, 30 mins.
+
+Nostre Senyor ens ampare.
